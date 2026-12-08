@@ -45,3 +45,21 @@ startSample, sampleCount, streamIndex)`. The URI range is the complete encoded
 payload; sample positions count decoded frames per channel. `sampleCount=1`
 gives one row per sample frame; 20 ms at 48 kHz uses `960`. `streamIndex` is the
 zero-based ordinal among audio streams. Sources must remain immutable during writes.
+
+## Python
+
+Install `pypaimon[audio]` and use explicit BLOB fields in Python schemas.
+Read batches retain sample-range descriptors:
+
+```python
+from pypaimon.read.audio import decode_audio_frames
+
+read = table.new_read_builder()
+batch = read.new_read().to_arrow(read.new_scan().plan().splits())
+waveforms = decode_audio_frames(batch.column("audio"), file_io=table.file_io)
+# Each non-NULL item is (float32[sample_frames, channels], sample_rate).
+```
+
+Adjacent or overlapping ranges share a decode. The libsndfile adapter supports
+WAV/FLAC and audio stream zero, with no resampling. Audio tables use Python
+planning, reading, and writing until native readers support `.audio`.
