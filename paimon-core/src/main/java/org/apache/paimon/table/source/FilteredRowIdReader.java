@@ -21,6 +21,7 @@ package org.apache.paimon.table.source;
 import org.apache.paimon.CoreOptions;
 import org.apache.paimon.Snapshot;
 import org.apache.paimon.data.InternalRow;
+import org.apache.paimon.globalindex.DataEvolutionGlobalIndexScanner;
 import org.apache.paimon.globalindex.GlobalIndexEvaluator;
 import org.apache.paimon.globalindex.rtree.RTreeGlobalIndexerFactory;
 import org.apache.paimon.index.IndexFileMeta;
@@ -33,6 +34,7 @@ import org.apache.paimon.predicate.LeafFunction;
 import org.apache.paimon.predicate.LeafPredicate;
 import org.apache.paimon.predicate.Like;
 import org.apache.paimon.predicate.Predicate;
+import org.apache.paimon.predicate.PredicateBuilder;
 import org.apache.paimon.predicate.PredicateVisitor;
 import org.apache.paimon.reader.RecordReader;
 import org.apache.paimon.table.FileStoreTable;
@@ -78,6 +80,33 @@ class FilteredRowIdReader {
         this.planSnapshot = planSnapshot;
         this.partitionFilter = partitionFilter;
         this.filter = filter;
+    }
+
+    /**
+     * A FAST search split may index only some array children. Each exact OR branch proves its own
+     * matches even if another branch is unsupported or only supplies candidates. Keep AND branches
+     * intact so a partial conjunction cannot admit a row.
+     */
+    static List<GlobalIndexEvaluator.Evaluation> exactArrayDisjuncts(
+            DataEvolutionGlobalIndexScanner scanner,
+            RowType rowType,
+            Predicate filter,
+            Set<IndexFileMeta> indexFiles,
+            RoaringNavigableMap64 eligibleRows) {
+        if (!DataEvolutionGlobalIndexScanner.hasArrayFieldPredicate(filter)) {
+            return Collections.emptyList();
+        }
+        List<Predicate> branches = PredicateBuilder.splitOr(filter);
+        if (branches.size() < 2) {
+            return Collections.emptyList();
+        }
+        List<GlobalIndexEvaluator.Evaluation> matches = new ArrayList<>();
+        for (Predicate branch : branches) {
+            scanner.scanWithCoverage(branch, eligibleRows)
+                    .filter(e -> isExact(rowType, branch, e, indexFiles))
+                    .ifPresent(matches::add);
+        }
+        return matches;
     }
 
     /**

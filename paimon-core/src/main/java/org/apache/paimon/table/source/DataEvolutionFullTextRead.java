@@ -38,7 +38,6 @@ import org.apache.paimon.index.IndexPathFactory;
 import org.apache.paimon.partition.PartitionPredicate;
 import org.apache.paimon.predicate.FullTextSearch;
 import org.apache.paimon.predicate.Predicate;
-import org.apache.paimon.predicate.PredicateBuilder;
 import org.apache.paimon.table.FileStoreTable;
 import org.apache.paimon.types.DataField;
 import org.apache.paimon.utils.IOUtils;
@@ -306,29 +305,22 @@ public class DataEvolutionFullTextRead implements FullTextRead {
         try (DataEvolutionGlobalIndexScanner scanner = optionalScanner.get()) {
             Optional<GlobalIndexEvaluator.Evaluation> result =
                     scanner.scanWithCoverage(filter, eligibleRows);
-            if (result.isPresent()) {
-                return Collections.singletonList(result.get());
+            if (prefilterMode == GlobalIndexSearchMode.FAST
+                    && (!result.isPresent()
+                            || (!FilteredRowIdReader.shouldRefine(table, filter)
+                                    && !FilteredRowIdReader.isExact(
+                                            table.rowType(),
+                                            filter,
+                                            result.get(),
+                                            scalarIndexFiles)))) {
+                List<GlobalIndexEvaluator.Evaluation> exact =
+                        FilteredRowIdReader.exactArrayDisjuncts(
+                                scanner, table.rowType(), filter, scalarIndexFiles, eligibleRows);
+                if (!exact.isEmpty()) {
+                    return exact;
+                }
             }
-            // A full-text split may have indexes for only some array children. In FAST
-            // mode each exact top-level disjunct can independently prove a match.
-            if (prefilterMode != GlobalIndexSearchMode.FAST
-                    || !DataEvolutionGlobalIndexScanner.hasArrayFieldPredicate(filter)) {
-                return Collections.emptyList();
-            }
-            List<Predicate> branches = PredicateBuilder.splitOr(filter);
-            if (branches.size() < 2) {
-                return Collections.emptyList();
-            }
-            List<GlobalIndexEvaluator.Evaluation> matches = new ArrayList<>();
-            for (Predicate branch : branches) {
-                scanner.scanWithCoverage(branch, eligibleRows)
-                        .filter(
-                                e ->
-                                        FilteredRowIdReader.isExact(
-                                                table.rowType(), branch, e, scalarIndexFiles))
-                        .ifPresent(matches::add);
-            }
-            return matches;
+            return result.map(Collections::singletonList).orElseGet(Collections::emptyList);
         } catch (IOException e) {
             throw new RuntimeException(e);
         }

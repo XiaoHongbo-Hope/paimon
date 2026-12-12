@@ -2461,6 +2461,13 @@ public class FullTextSearchBuilderTest extends TableTestBase {
                 .containsExactly(0L);
         assertThat(searchWithFilter(table, PredicateBuilder.or(missing, key), 1).results())
                 .containsExactly(0L);
+        Predicate partial = PredicateBuilder.and(key, missing);
+        assertThat(searchWithFilter(table, PredicateBuilder.or(key, partial), 1).results())
+                .containsExactly(0L);
+        assertThat(searchWithFilter(table, PredicateBuilder.or(partial, key), 1).results())
+                .containsExactly(0L);
+        assertThat(searchWithFilter(table, PredicateBuilder.or(other, partial), 1).results())
+                .isEmpty();
         assertThat(
                         searchWithFilter(
                                         table,

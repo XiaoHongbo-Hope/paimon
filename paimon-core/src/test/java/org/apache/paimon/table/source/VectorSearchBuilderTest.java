@@ -1327,9 +1327,7 @@ public class VectorSearchBuilderTest extends TableTestBase {
         assertThat(readIds(table, result)).containsExactly(1, 2);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"fast", "full", "detail"})
-    void testMixedArrayChildCoverage(String mode) throws Exception {
+    private FileStoreTable createArrayTable(String mode) throws Exception {
         Identifier identifier = identifier("mixed_array_coverage");
         catalog.createTable(
                 identifier,
@@ -1353,7 +1351,60 @@ public class VectorSearchBuilderTest extends TableTestBase {
                         .option(CoreOptions.GLOBAL_INDEX_FILTER_REFINE_FROM_DATA.key(), "false")
                         .build(),
                 false);
-        FileStoreTable table = getTable(identifier);
+        return getTable(identifier);
+    }
+
+    @Test
+    void testPartialVectorArrayDisjunction() throws Exception {
+        FileStoreTable table =
+                createArrayTable("fast")
+                        .copy(
+                                Collections.singletonMap(
+                                        CoreOptions.VECTOR_INDEX_SEARCH_MODE.key(), "fast"));
+        GenericArray tags = new GenericArray(new Object[] {GenericRow.of(1, 7)});
+        float[] vector = {0f, 1f};
+        write(table, GenericRow.of(0, new GenericArray(vector), tags));
+        buildAndCommitIndex(table, new float[][] {vector});
+        buildArrayIndex(table, new GenericArray[] {tags}, "key", 0);
+        write(table, GenericRow.of(1, new GenericArray(vector), tags));
+        buildArrayIndex(table, new GenericArray[] {tags}, "key,value", 1);
+
+        PredicateBuilder builder = new PredicateBuilder(table.rowType());
+        Predicate key = builder.arrayContains("tags.key", 1);
+        Predicate other = builder.arrayContains("tags.key", 2);
+        Predicate missing = builder.arrayContains("tags.value", 99);
+        Predicate partial = PredicateBuilder.and(key, missing);
+        for (Predicate predicate :
+                Arrays.asList(
+                        key,
+                        PredicateBuilder.or(key, missing),
+                        PredicateBuilder.or(key, partial),
+                        PredicateBuilder.or(partial, key))) {
+            assertThat(
+                            table.newVectorSearchBuilder()
+                                    .withVector(vector)
+                                    .withLimit(1)
+                                    .withVectorColumn(VECTOR_FIELD_NAME)
+                                    .withFilter(predicate)
+                                    .executeLocal()
+                                    .results())
+                    .containsExactly(0L);
+        }
+        assertThat(
+                        table.newVectorSearchBuilder()
+                                .withVector(vector)
+                                .withLimit(1)
+                                .withVectorColumn(VECTOR_FIELD_NAME)
+                                .withFilter(PredicateBuilder.or(other, partial))
+                                .executeLocal()
+                                .results())
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fast", "full", "detail"})
+    void testMixedArrayChildCoverage(String mode) throws Exception {
+        FileStoreTable table = createArrayTable(mode);
         float[][] vectors = {{0.0f, 1.0f}, {1.0f, 0.0f}};
         GenericArray tags = new GenericArray(new Object[] {GenericRow.of(1, 7)});
         BatchWriteBuilder writeBuilder = table.newBatchWriteBuilder();
