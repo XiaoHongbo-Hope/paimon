@@ -2415,9 +2415,7 @@ public class FullTextSearchBuilderTest extends TableTestBase {
         }
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"fast", "full", "detail"})
-    void testMixedArrayChildCoverage(String mode) throws Exception {
+    private FileStoreTable createArrayTable(String mode) throws Exception {
         Identifier identifier = identifier("mixed_array_coverage");
         catalog.createTable(
                 identifier,
@@ -2437,7 +2435,46 @@ public class FullTextSearchBuilderTest extends TableTestBase {
                         .option(CoreOptions.GLOBAL_INDEX_FILTER_REFINE_FROM_DATA.key(), "false")
                         .build(),
                 false);
-        FileStoreTable table = getTable(identifier);
+        return getTable(identifier);
+    }
+
+    @Test
+    void testPartialFullTextArrayDisjunction() throws Exception {
+        FileStoreTable table =
+                createArrayTable("fast")
+                        .copy(
+                                Collections.singletonMap(
+                                        CoreOptions.FULL_TEXT_INDEX_SEARCH_MODE.key(), "fast"));
+        GenericArray tags = new GenericArray(new Object[] {GenericRow.of(1, 7)});
+        write(table, GenericRow.of(0, BinaryString.fromString("paimon alpha"), tags));
+        buildAndCommitIndex(table, new String[] {"paimon alpha"});
+        buildArrayIndex(table, new GenericArray[] {tags}, "key", 0);
+        write(table, GenericRow.of(1, BinaryString.fromString("paimon beta"), tags));
+        buildArrayIndex(table, new GenericArray[] {tags}, "key,value", 1);
+
+        PredicateBuilder builder = new PredicateBuilder(table.rowType());
+        Predicate key = builder.arrayContains("tags.key", 1);
+        Predicate missing = builder.arrayContains("tags.value", 99);
+        Predicate other = builder.arrayContains("tags.key", 2);
+        assertThat(searchWithFilter(table, key, 1).results()).containsExactly(0L);
+        assertThat(searchWithFilter(table, PredicateBuilder.or(key, missing), 1).results())
+                .containsExactly(0L);
+        assertThat(searchWithFilter(table, PredicateBuilder.or(missing, key), 1).results())
+                .containsExactly(0L);
+        assertThat(
+                        searchWithFilter(
+                                        table,
+                                        PredicateBuilder.or(
+                                                other, missing, PredicateBuilder.and(key, missing)),
+                                        1)
+                                .results())
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"fast", "full", "detail"})
+    void testMixedArrayChildCoverage(String mode) throws Exception {
+        FileStoreTable table = createArrayTable(mode);
         String[] documents = {"paimon alpha", "paimon beta"};
         GenericArray tags = new GenericArray(new Object[] {GenericRow.of(1, 7)});
         write(

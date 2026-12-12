@@ -38,6 +38,7 @@ import org.apache.paimon.index.IndexPathFactory;
 import org.apache.paimon.partition.PartitionPredicate;
 import org.apache.paimon.predicate.FullTextSearch;
 import org.apache.paimon.predicate.Predicate;
+import org.apache.paimon.predicate.PredicateBuilder;
 import org.apache.paimon.table.FileStoreTable;
 import org.apache.paimon.types.DataField;
 import org.apache.paimon.utils.IOUtils;
@@ -232,16 +233,16 @@ public class DataEvolutionFullTextRead implements FullTextRead {
 
         RoaringNavigableMap64 matched = new RoaringNavigableMap64();
         if (!decidedByIndex.isEmpty()) {
-            Optional<GlobalIndexEvaluator.Evaluation> evaluation =
+            List<GlobalIndexEvaluator.Evaluation> evaluations =
                     evaluateWithIndexes(
                             scalarIndexFiles, planSnapshot, prefilterMode, schema, decidedByIndex);
-            if (evaluation.isPresent()) {
+            for (GlobalIndexEvaluator.Evaluation evaluation : evaluations) {
                 // An OR arm can prove a match outside the common coverage. Only exclude
                 // uncovered rows when another path will read them from the data.
                 if (prefilterMode != GlobalIndexSearchMode.FAST
-                        && evaluation.get().coveredRanges() != null) {
+                        && evaluation.coveredRanges() != null) {
                     RoaringNavigableMap64 actualCoverage = new RoaringNavigableMap64();
-                    for (Range range : evaluation.get().coveredRanges()) {
+                    for (Range range : evaluation.coveredRanges()) {
                         actualCoverage.addRange(range);
                     }
                     RoaringNavigableMap64 missing =
@@ -251,10 +252,9 @@ public class DataEvolutionFullTextRead implements FullTextRead {
                     decidedByIndex.and(actualCoverage);
                 }
                 RoaringNavigableMap64 fromIndex =
-                        RoaringNavigableMap64.and(
-                                evaluation.get().result().results(), decidedByIndex);
+                        RoaringNavigableMap64.and(evaluation.result().results(), decidedByIndex);
                 if (!FilteredRowIdReader.isExact(
-                                table.rowType(), filter, evaluation.get(), scalarIndexFiles)
+                                table.rowType(), filter, evaluation, scalarIndexFiles)
                         && !fromIndex.isEmpty()) {
                     if (FilteredRowIdReader.shouldRefine(table, filter)) {
                         fromIndex =
@@ -267,7 +267,8 @@ public class DataEvolutionFullTextRead implements FullTextRead {
                     }
                 }
                 matched.or(fromIndex);
-            } else {
+            }
+            if (evaluations.isEmpty()) {
                 if (prefilterMode == GlobalIndexSearchMode.FAST) {
                     warnUnindexedFilter();
                 } else {
@@ -285,7 +286,7 @@ public class DataEvolutionFullTextRead implements FullTextRead {
         return matched;
     }
 
-    private Optional<GlobalIndexEvaluator.Evaluation> evaluateWithIndexes(
+    private List<GlobalIndexEvaluator.Evaluation> evaluateWithIndexes(
             Set<IndexFileMeta> scalarIndexFiles,
             @Nullable Snapshot planSnapshot,
             GlobalIndexSearchMode prefilterMode,
@@ -300,10 +301,34 @@ public class DataEvolutionFullTextRead implements FullTextRead {
                         prefilterMode,
                         schema);
         if (!optionalScanner.isPresent()) {
-            return Optional.empty();
+            return Collections.emptyList();
         }
         try (DataEvolutionGlobalIndexScanner scanner = optionalScanner.get()) {
-            return scanner.scanWithCoverage(filter, eligibleRows);
+            Optional<GlobalIndexEvaluator.Evaluation> result =
+                    scanner.scanWithCoverage(filter, eligibleRows);
+            if (result.isPresent()) {
+                return Collections.singletonList(result.get());
+            }
+            // A full-text split may have indexes for only some array children. In FAST
+            // mode each exact top-level disjunct can independently prove a match.
+            if (prefilterMode != GlobalIndexSearchMode.FAST
+                    || !DataEvolutionGlobalIndexScanner.hasArrayFieldPredicate(filter)) {
+                return Collections.emptyList();
+            }
+            List<Predicate> branches = PredicateBuilder.splitOr(filter);
+            if (branches.size() < 2) {
+                return Collections.emptyList();
+            }
+            List<GlobalIndexEvaluator.Evaluation> matches = new ArrayList<>();
+            for (Predicate branch : branches) {
+                scanner.scanWithCoverage(branch, eligibleRows)
+                        .filter(
+                                e ->
+                                        FilteredRowIdReader.isExact(
+                                                table.rowType(), branch, e, scalarIndexFiles))
+                        .ifPresent(matches::add);
+            }
+            return matches;
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
