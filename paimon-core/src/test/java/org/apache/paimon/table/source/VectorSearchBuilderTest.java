@@ -1361,7 +1361,8 @@ public class VectorSearchBuilderTest extends TableTestBase {
                         .copy(
                                 Collections.singletonMap(
                                         CoreOptions.VECTOR_INDEX_SEARCH_MODE.key(), "fast"));
-        GenericArray tags = new GenericArray(new Object[] {GenericRow.of(1, 7)});
+        GenericArray tags =
+                new GenericArray(new Object[] {GenericRow.of(1, 7), GenericRow.of(2, 8)});
         float[] vector = {0f, 1f};
         write(table, GenericRow.of(0, new GenericArray(vector), tags));
         buildAndCommitIndex(table, new float[][] {vector});
@@ -1371,7 +1372,8 @@ public class VectorSearchBuilderTest extends TableTestBase {
 
         PredicateBuilder builder = new PredicateBuilder(table.rowType());
         Predicate key = builder.arrayContains("tags.key", 1);
-        Predicate other = builder.arrayContains("tags.key", 2);
+        Predicate second = builder.arrayContains("tags.key", 2);
+        Predicate other = builder.arrayContains("tags.key", 3);
         Predicate missing = builder.arrayContains("tags.value", 99);
         Predicate partial = PredicateBuilder.and(key, missing);
         for (Predicate predicate :
@@ -1379,7 +1381,16 @@ public class VectorSearchBuilderTest extends TableTestBase {
                         key,
                         PredicateBuilder.or(key, missing),
                         PredicateBuilder.or(key, partial),
-                        PredicateBuilder.or(partial, key))) {
+                        PredicateBuilder.or(partial, key),
+                        PredicateBuilder.and(second, key),
+                        PredicateBuilder.or(
+                                PredicateBuilder.and(second, key),
+                                PredicateBuilder.and(second, missing)),
+                        PredicateBuilder.and(second, PredicateBuilder.or(key, missing)),
+                        PredicateBuilder.and(PredicateBuilder.or(missing, key), second),
+                        PredicateBuilder.or(
+                                other,
+                                PredicateBuilder.and(second, PredicateBuilder.or(key, missing))))) {
             assertThat(
                             table.newVectorSearchBuilder()
                                     .withVector(vector)

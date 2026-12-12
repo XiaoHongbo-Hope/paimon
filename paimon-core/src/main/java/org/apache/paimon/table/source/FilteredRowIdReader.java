@@ -33,8 +33,8 @@ import org.apache.paimon.predicate.GeometryIntersectsTransform;
 import org.apache.paimon.predicate.LeafFunction;
 import org.apache.paimon.predicate.LeafPredicate;
 import org.apache.paimon.predicate.Like;
+import org.apache.paimon.predicate.Or;
 import org.apache.paimon.predicate.Predicate;
-import org.apache.paimon.predicate.PredicateBuilder;
 import org.apache.paimon.predicate.PredicateVisitor;
 import org.apache.paimon.reader.RecordReader;
 import org.apache.paimon.table.FileStoreTable;
@@ -54,6 +54,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static org.apache.paimon.predicate.PredicateVisitor.collectFieldIds;
@@ -82,31 +83,64 @@ class FilteredRowIdReader {
         this.filter = filter;
     }
 
-    /**
-     * A FAST search split may index only some array children. Each exact OR branch proves its own
-     * matches even if another branch is unsupported or only supplies candidates. Keep AND branches
-     * intact so a partial conjunction cannot admit a row.
-     */
-    static List<GlobalIndexEvaluator.Evaluation> exactArrayDisjuncts(
+    /** Recover only rows proved by the indexed parts of a FAST array filter. */
+    static RoaringNavigableMap64 exactArrayMatches(
             DataEvolutionGlobalIndexScanner scanner,
             RowType rowType,
             Predicate filter,
             Set<IndexFileMeta> indexFiles,
             RoaringNavigableMap64 eligibleRows) {
-        if (!DataEvolutionGlobalIndexScanner.hasArrayFieldPredicate(filter)) {
-            return Collections.emptyList();
+        if (!DataEvolutionGlobalIndexScanner.hasArrayFieldPredicate(filter)
+                || !containsOr(filter)) {
+            return new RoaringNavigableMap64();
         }
-        List<Predicate> branches = PredicateBuilder.splitOr(filter);
-        if (branches.size() < 2) {
-            return Collections.emptyList();
+        Map<Predicate, RoaringNavigableMap64> cache = new HashMap<>();
+        return exactMatches(
+                filter,
+                term ->
+                        cache.computeIfAbsent(
+                                term,
+                                p ->
+                                        scanner.scanWithCoverage(p, eligibleRows)
+                                                .filter(e -> isExact(rowType, p, e, indexFiles))
+                                                .map(e -> e.result().results())
+                                                .orElseGet(RoaringNavigableMap64::new)));
+    }
+
+    private static boolean containsOr(Predicate predicate) {
+        if (!(predicate instanceof CompoundPredicate)) {
+            return false;
         }
-        List<GlobalIndexEvaluator.Evaluation> matches = new ArrayList<>();
-        for (Predicate branch : branches) {
-            scanner.scanWithCoverage(branch, eligibleRows)
-                    .filter(e -> isExact(rowType, branch, e, indexFiles))
-                    .ifPresent(matches::add);
+        CompoundPredicate compound = (CompoundPredicate) predicate;
+        return compound.function() instanceof Or
+                || compound.children().stream().anyMatch(FilteredRowIdReader::containsOr);
+    }
+
+    private static RoaringNavigableMap64 exactMatches(
+            Predicate predicate, Function<Predicate, RoaringNavigableMap64> lookup) {
+        if (!(predicate instanceof CompoundPredicate)) {
+            return lookup.apply(predicate);
         }
-        return matches;
+        CompoundPredicate compound = (CompoundPredicate) predicate;
+        boolean union = compound.function() instanceof Or;
+        List<Predicate> children = compound.children();
+        // A composite index can prove a conjunction even without individual leaf indexes.
+        if (!union && children.stream().allMatch(LeafPredicate.class::isInstance)) {
+            return lookup.apply(predicate);
+        }
+        RoaringNavigableMap64 result = new RoaringNavigableMap64();
+        for (int i = 0; i < children.size(); i++) {
+            RoaringNavigableMap64 rows = exactMatches(children.get(i), lookup);
+            if (union || i == 0) {
+                result.or(rows);
+            } else {
+                result.and(rows);
+            }
+            if (!union && result.isEmpty()) {
+                break;
+            }
+        }
+        return result;
     }
 
     /**

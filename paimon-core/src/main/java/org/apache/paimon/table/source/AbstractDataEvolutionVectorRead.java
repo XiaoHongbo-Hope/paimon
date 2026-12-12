@@ -393,18 +393,15 @@ public abstract class AbstractDataEvolutionVectorRead implements Serializable {
                 return matched;
             }
             if (!FilteredRowIdReader.shouldRefine(table, filter)) {
-                RoaringNavigableMap64 exact = new RoaringNavigableMap64();
-                if (scalarPrefilterMode == GlobalIndexSearchMode.FAST) {
-                    for (GlobalIndexEvaluator.Evaluation branch :
-                            FilteredRowIdReader.exactArrayDisjuncts(
-                                    scanner,
-                                    table.rowType(),
-                                    filter,
-                                    scalarIndexFiles,
-                                    splitRows)) {
-                        exact.or(branch.result().results());
-                    }
-                }
+                RoaringNavigableMap64 exact =
+                        scalarPrefilterMode == GlobalIndexSearchMode.FAST
+                                ? FilteredRowIdReader.exactArrayMatches(
+                                        scanner,
+                                        table.rowType(),
+                                        filter,
+                                        scalarIndexFiles,
+                                        splitRows)
+                                : new RoaringNavigableMap64();
                 if (!exact.equals(matched)) {
                     FilteredRowIdReader.warnCandidatesExcluded(LOG, table, filter);
                 }

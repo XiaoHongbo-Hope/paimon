@@ -2445,7 +2445,8 @@ public class FullTextSearchBuilderTest extends TableTestBase {
                         .copy(
                                 Collections.singletonMap(
                                         CoreOptions.FULL_TEXT_INDEX_SEARCH_MODE.key(), "fast"));
-        GenericArray tags = new GenericArray(new Object[] {GenericRow.of(1, 7)});
+        GenericArray tags =
+                new GenericArray(new Object[] {GenericRow.of(1, 7), GenericRow.of(2, 8)});
         write(table, GenericRow.of(0, BinaryString.fromString("paimon alpha"), tags));
         buildAndCommitIndex(table, new String[] {"paimon alpha"});
         buildArrayIndex(table, new GenericArray[] {tags}, "key", 0);
@@ -2455,7 +2456,8 @@ public class FullTextSearchBuilderTest extends TableTestBase {
         PredicateBuilder builder = new PredicateBuilder(table.rowType());
         Predicate key = builder.arrayContains("tags.key", 1);
         Predicate missing = builder.arrayContains("tags.value", 99);
-        Predicate other = builder.arrayContains("tags.key", 2);
+        Predicate second = builder.arrayContains("tags.key", 2);
+        Predicate other = builder.arrayContains("tags.key", 3);
         assertThat(searchWithFilter(table, key, 1).results()).containsExactly(0L);
         assertThat(searchWithFilter(table, PredicateBuilder.or(key, missing), 1).results())
                 .containsExactly(0L);
@@ -2473,6 +2475,27 @@ public class FullTextSearchBuilderTest extends TableTestBase {
                                         table,
                                         PredicateBuilder.or(
                                                 other, missing, PredicateBuilder.and(key, missing)),
+                                        1)
+                                .results())
+                .isEmpty();
+        for (Predicate predicate :
+                Arrays.asList(
+                        PredicateBuilder.and(second, key),
+                        PredicateBuilder.or(
+                                PredicateBuilder.and(second, key),
+                                PredicateBuilder.and(second, missing)),
+                        PredicateBuilder.and(second, PredicateBuilder.or(key, missing)),
+                        PredicateBuilder.and(PredicateBuilder.or(missing, key), second),
+                        PredicateBuilder.or(
+                                other,
+                                PredicateBuilder.and(second, PredicateBuilder.or(key, missing))))) {
+            assertThat(searchWithFilter(table, predicate, 1).results()).containsExactly(0L);
+        }
+        assertThat(
+                        searchWithFilter(
+                                        table,
+                                        PredicateBuilder.and(
+                                                key, PredicateBuilder.or(other, missing)),
                                         1)
                                 .results())
                 .isEmpty();
