@@ -44,6 +44,7 @@ import org.apache.paimon.table.source.InnerTableScan;
 import org.apache.paimon.table.source.QueryAuthSplit;
 import org.apache.paimon.table.source.Split;
 import org.apache.paimon.table.source.snapshot.SnapshotReader;
+import org.apache.paimon.types.BlobType;
 import org.apache.paimon.types.RowType;
 import org.apache.paimon.utils.Filter;
 import org.apache.paimon.utils.Preconditions;
@@ -164,7 +165,10 @@ public class DataEvolutionBatchScan implements DataTableScan {
 
     @Override
     public InnerTableScan withReadType(@Nullable RowType readType) {
-        readsBlob = readType == null || !readType.getBlobFieldIndices().isEmpty();
+        readsBlob =
+                readType == null
+                        || readType.getFields().stream()
+                                .anyMatch(field -> BlobType.isBlobFileField(field.type()));
         batchScan.withReadType(readType);
         return this;
     }

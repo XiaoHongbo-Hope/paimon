@@ -33,7 +33,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import static org.apache.paimon.CoreOptions.BLOB_DESCRIPTOR_PREFIX;
-import static org.apache.paimon.CoreOptions.BLOB_DESCRIPTOR_SPLIT_ENABLED;
 
 /** Utils for {@link BlobDescriptor}. */
 public class BlobDescriptorUtils {
@@ -75,9 +74,7 @@ public class BlobDescriptorUtils {
         Map<String, String> descriptorSpecified = new HashMap<>();
         for (Map.Entry<String, String> entry : tableOptions.toMap().entrySet()) {
             String key = entry.getKey();
-            if (key != null
-                    && key.startsWith(BLOB_DESCRIPTOR_PREFIX)
-                    && !key.equals(BLOB_DESCRIPTOR_SPLIT_ENABLED.key())) {
+            if (key != null && key.startsWith(BLOB_DESCRIPTOR_PREFIX)) {
                 descriptorSpecified.put(
                         key.substring(BLOB_DESCRIPTOR_PREFIX.length()), entry.getValue());
             }

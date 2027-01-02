@@ -20,6 +20,8 @@ package org.apache.paimon.table;
 
 import org.apache.paimon.CoreOptions;
 import org.apache.paimon.data.BlobData;
+import org.apache.paimon.data.GenericArray;
+import org.apache.paimon.data.GenericMap;
 import org.apache.paimon.data.GenericRow;
 import org.apache.paimon.data.InternalRow;
 import org.apache.paimon.globalindex.DataEvolutionBatchScan;
@@ -35,6 +37,8 @@ import org.apache.paimon.table.source.TableScan;
 import org.apache.paimon.types.DataTypes;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -107,6 +111,48 @@ public class BlobDescriptorRangeScanTest extends DataEvolutionTestBase {
         assertThat(
                         parallelPlan(descriptors.newReadBuilder().withProjection(new int[] {0}))
                                 .splits())
+                .hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void testProjectedBlobCollection(boolean map) throws Exception {
+        Schema schema =
+                Schema.newBuilder()
+                        .column("id", DataTypes.INT())
+                        .column(
+                                "images",
+                                map
+                                        ? DataTypes.MAP(DataTypes.INT(), DataTypes.BLOB())
+                                        : DataTypes.ARRAY(DataTypes.BLOB()))
+                        .option(CoreOptions.ROW_TRACKING_ENABLED.key(), "true")
+                        .option(CoreOptions.DATA_EVOLUTION_ENABLED.key(), "true")
+                        .option(CoreOptions.BLOB_TARGET_FILE_SIZE.key(), "1 b")
+                        .option(CoreOptions.BLOB_AS_DESCRIPTOR.key(), "true")
+                        .option(CoreOptions.BLOB_DESCRIPTOR_SPLIT_ENABLED.key(), "true")
+                        .build();
+        catalog.createTable(identifier(), schema, false);
+        FileStoreTable table = getTableDefault();
+        BatchWriteBuilder writer = table.newBatchWriteBuilder();
+        try (BatchTableWrite write = writer.newWrite();
+                BatchTableCommit commit = writer.newCommit()) {
+            for (int i = 0; i < 400; i++) {
+                BlobData blob = new BlobData(new byte[] {(byte) i});
+                Object images =
+                        map
+                                ? new GenericMap(Collections.singletonMap(i, blob))
+                                : new GenericArray(new Object[] {blob});
+                write.write(GenericRow.of(i, images));
+            }
+            commit.commit(write.prepareCommit());
+        }
+
+        assertThat(parallelPlan(table.newReadBuilder()).splits()).hasSize(2);
+        for (int[] projection : new int[][] {{1}, {0, 1}}) {
+            ReadBuilder builder = table.newReadBuilder().withProjection(projection);
+            assertThat(parallelPlan(builder).splits()).hasSize(2);
+        }
+        assertThat(parallelPlan(table.newReadBuilder().withProjection(new int[] {0})).splits())
                 .hasSize(1);
     }
 

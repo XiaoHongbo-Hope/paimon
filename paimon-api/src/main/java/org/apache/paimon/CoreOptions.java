@@ -3051,7 +3051,7 @@ public class CoreOptions implements Serializable {
                             "Write blob field using blob descriptor rather than blob bytes.");
 
     public static final ConfigOption<Boolean> BLOB_DESCRIPTOR_SPLIT_ENABLED =
-            key(BLOB_DESCRIPTOR_PREFIX + "split.enabled")
+            key("scan.blob-descriptor-split.enabled")
                     .booleanType()
                     .defaultValue(false)
                     .withDescription(
