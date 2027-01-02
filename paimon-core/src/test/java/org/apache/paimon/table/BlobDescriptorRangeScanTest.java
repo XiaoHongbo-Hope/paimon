@@ -36,7 +36,6 @@ import org.apache.paimon.table.source.ReadBuilder;
 import org.apache.paimon.table.source.TableScan;
 import org.apache.paimon.types.DataTypes;
 
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -48,12 +47,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** End-to-end descriptor equality for range-split batch reads. */
 public class BlobDescriptorRangeScanTest extends DataEvolutionTestBase {
-    @Test
-    public void testDescriptorRangesReadExactlyOnce() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void testDescriptorRangesReadExactlyOnce(boolean queryInReader) throws Exception {
         Schema schema =
                 Schema.newBuilder()
                         .column("id", DataTypes.INT())
                         .column("image", DataTypes.BLOB())
+                        .option(
+                                CoreOptions.GLOBAL_INDEX_QUERY_IN_READER_ENABLED.key(),
+                                String.valueOf(queryInReader))
                         .option(CoreOptions.ROW_TRACKING_ENABLED.key(), "true")
                         .option(CoreOptions.DATA_EVOLUTION_ENABLED.key(), "true")
                         .option(CoreOptions.BLOB_TARGET_FILE_SIZE.key(), "1 b")
@@ -88,9 +91,10 @@ public class BlobDescriptorRangeScanTest extends DataEvolutionTestBase {
         PredicateBuilder predicate = new PredicateBuilder(descriptors.rowType());
         ReadBuilder filtered =
                 descriptors.newReadBuilder().withFilter(predicate.greaterOrEqual(0, 10));
+        TableScan.Plan filteredPlan = parallelPlan(filtered);
+        assertThat(filteredPlan.splits()).hasSize(2).allMatch(s -> s instanceof IndexedSplit);
         List<Integer> ids = new ArrayList<>();
-        try (RecordReader<InternalRow> reader =
-                filtered.newRead().createReader(parallelPlan(filtered))) {
+        try (RecordReader<InternalRow> reader = filtered.newRead().createReader(filteredPlan)) {
             reader.forEachRemaining(row -> ids.add(row.getInt(0)));
         }
         Collections.sort(ids);

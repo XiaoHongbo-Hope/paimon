@@ -348,12 +348,7 @@ public class DataEvolutionBatchScan implements DataTableScan {
         }
 
         if (rowRangeIndex == null) {
-            Plan plan = batchScan.plan();
-            if (canSplitBlobDescriptors()) {
-                List<Split> splits = BlobDescriptorSplitPlanner.plan(plan.splits(), parallelism);
-                return () -> splits;
-            }
-            return plan;
+            return maybeSplitBlobDescriptors(batchScan.plan());
         }
 
         List<Split> splits = batchScan.withRowRangeIndex(rowRangeIndex).plan().splits();
@@ -409,7 +404,7 @@ public class DataEvolutionBatchScan implements DataTableScan {
                         .map(IndexManifestEntry::indexFile)
                         .collect(Collectors.toList());
         if (indexFiles.isEmpty()) {
-            return dataPlan;
+            return maybeSplitBlobDescriptors(dataPlan);
         }
         GlobalIndexQuery indexQuery =
                 GlobalIndexQuery.create(
@@ -419,7 +414,7 @@ public class DataEvolutionBatchScan implements DataTableScan {
                         table.store().pathFactory().globalIndexFileFactory(),
                         table.coreOptions().toConfiguration());
         if (indexQuery == null) {
-            return dataPlan;
+            return maybeSplitBlobDescriptors(dataPlan);
         }
         List<Split> indexQuerySplits = new ArrayList<>();
         for (Split split : splits) {
@@ -587,6 +582,15 @@ public class DataEvolutionBatchScan implements DataTableScan {
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+    }
+
+    private Plan maybeSplitBlobDescriptors(Plan plan) {
+        if (!canSplitBlobDescriptors()) {
+            return plan;
+        }
+        List<Split> inputs = plan.splits();
+        List<Split> splits = BlobDescriptorSplitPlanner.plan(inputs, parallelism);
+        return splits == inputs ? plan : () -> splits;
     }
 
     private boolean canSplitBlobDescriptors() {

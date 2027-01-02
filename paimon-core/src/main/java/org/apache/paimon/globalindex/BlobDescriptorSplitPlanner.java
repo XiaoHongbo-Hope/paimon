@@ -23,6 +23,7 @@ import org.apache.paimon.format.blob.BlobFileFormat;
 import org.apache.paimon.io.DataFileMeta;
 import org.apache.paimon.table.source.DataSplit;
 import org.apache.paimon.table.source.Split;
+import org.apache.paimon.types.VectorType;
 import org.apache.paimon.utils.Range;
 
 import javax.annotation.Nullable;
@@ -108,7 +109,7 @@ class BlobDescriptorSplitPlanner {
         for (DataFileMeta file : split.dataFiles()) {
             if (BlobFileFormat.isBlobFile(file.fileName())) {
                 blobs.add(file);
-            } else if (normal == null) {
+            } else if (normal == null && !VectorType.isVectorStoreFile(file.fileName())) {
                 normal = file;
             } else {
                 return null;

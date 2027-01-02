@@ -138,6 +138,16 @@ class BlobDescriptorSplitPlannerTest {
     }
 
     @Test
+    void testVectorStoreCannotAnchorBlobRanges() {
+        DataSplit input =
+                split(
+                        file("data.vector.parquet", 100, 100),
+                        file("a.blob", 110, 10),
+                        file("b.blob", 140, 10));
+        assertThat(plan(input)).containsExactly(input);
+    }
+
+    @Test
     void testUnsupportedLayoutsKeepOriginalSplit() {
         DataFileMeta base = file("base.parquet", 100, 100);
         DataFileMeta a = file("a.blob", 110, 30);
