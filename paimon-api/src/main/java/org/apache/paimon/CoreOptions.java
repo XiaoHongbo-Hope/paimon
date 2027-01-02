@@ -3055,7 +3055,7 @@ public class CoreOptions implements Serializable {
                     .booleanType()
                     .defaultValue(false)
                     .withDescription(
-                            "Whether to split batch BLOB descriptor scans by source parallelism in Flink.");
+                            "Whether to split batch BLOB descriptor scans by source parallelism.");
 
     public static final ConfigOption<String> BLOB_DESCRIPTOR_SOURCE_TABLE =
             key(BLOB_DESCRIPTOR_PREFIX + "source-table")
