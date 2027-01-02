@@ -49,6 +49,7 @@ class BlobDescriptorSourceTest extends DataEvolutionTestBase {
                         .option(CoreOptions.BLOB_TARGET_FILE_SIZE.key(), "1 b")
                         .option(CoreOptions.DELETION_VECTORS_ENABLED.key(), "true")
                         .option(CoreOptions.BLOB_AS_DESCRIPTOR.key(), "true")
+                        .option(CoreOptions.BLOB_DESCRIPTOR_SPLIT_ENABLED.key(), "true")
                         .build();
         catalog.createTable(identifier(), schema, false);
         FileStoreTable table = getTableDefault();

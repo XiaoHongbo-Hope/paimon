@@ -18,18 +18,34 @@
 
 package org.apache.paimon.utils;
 
+import org.apache.paimon.CoreOptions;
+import org.apache.paimon.catalog.CatalogContext;
 import org.apache.paimon.data.BlobDescriptor;
 import org.apache.paimon.fs.Path;
+import org.apache.paimon.options.Options;
 
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Tests for {@link BlobDescriptorUtils}. */
 class BlobDescriptorUtilsTest {
+
+    @Test
+    void testSplitOptionDoesNotOverrideDescriptorFileIO() {
+        CatalogContext context = CatalogContext.create(new Options());
+        Options options = new Options();
+        options.set(CoreOptions.BLOB_DESCRIPTOR_SPLIT_ENABLED, true);
+        assertThat(BlobDescriptorUtils.getCatalogContext(context, options)).isSameAs(context);
+
+        options.set("blob-descriptor.fs.endpoint", "example");
+        assertThat(BlobDescriptorUtils.getCatalogContext(context, options).options().toMap())
+                .containsOnlyKeys("fs.endpoint");
+    }
 
     @Test
     void testValidateTableRoot() {

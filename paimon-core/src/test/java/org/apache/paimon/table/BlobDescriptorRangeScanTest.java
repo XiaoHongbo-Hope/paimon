@@ -67,6 +67,12 @@ public class BlobDescriptorRangeScanTest extends DataEvolutionTestBase {
         }
         FileStoreTable descriptors =
                 table.copy(Collections.singletonMap(CoreOptions.BLOB_AS_DESCRIPTOR.key(), "true"));
+        assertThat(parallelPlan(descriptors.newReadBuilder()).splits()).hasSize(1);
+        String splitKey = CoreOptions.BLOB_DESCRIPTOR_SPLIT_ENABLED.key();
+        FileStoreTable disabled = descriptors.copy(Collections.singletonMap(splitKey, "false"));
+        assertThat(parallelPlan(disabled.newReadBuilder()).splits()).hasSize(1);
+
+        descriptors = descriptors.copy(Collections.singletonMap(splitKey, "true"));
         ReadBuilder builder = descriptors.newReadBuilder();
         TableScan.Plan baselinePlan = builder.newScan().plan();
         assertThat(baselinePlan.splits()).hasSize(1);
@@ -96,7 +102,8 @@ public class BlobDescriptorRangeScanTest extends DataEvolutionTestBase {
         assertThat(ids).containsExactlyElementsOf(baselineIds);
         assertThat(parallelPlan(descriptors.newReadBuilder().withLimit(5)).splits())
                 .noneMatch(s -> s instanceof IndexedSplit);
-        assertThat(parallelPlan(table.newReadBuilder()).splits()).hasSize(1);
+        FileStoreTable payloads = table.copy(Collections.singletonMap(splitKey, "true"));
+        assertThat(parallelPlan(payloads.newReadBuilder()).splits()).hasSize(1);
         assertThat(
                         parallelPlan(descriptors.newReadBuilder().withProjection(new int[] {0}))
                                 .splits())

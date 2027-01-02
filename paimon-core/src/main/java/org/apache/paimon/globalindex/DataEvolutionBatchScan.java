@@ -588,6 +588,7 @@ public class DataEvolutionBatchScan implements DataTableScan {
     private boolean canSplitBlobDescriptors() {
         return parallelism > 1
                 && readsBlob
+                && table.coreOptions().blobDescriptorSplitEnabled()
                 && table.coreOptions().blobAsDescriptor()
                 && !queryAuthEnabled()
                 && pushDownLimit == null

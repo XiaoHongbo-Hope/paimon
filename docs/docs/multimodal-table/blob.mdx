@@ -481,6 +481,7 @@ For details about the blob file format structure, see [File Format - BLOB](../co
 | `row-tracking.enabled` | `false` | Set to `true` for Data Evolution append tables. |
 | `data-evolution.enabled` | `false` | Set to `true` for Data Evolution append tables. |
 | `blob-as-descriptor` | `false` | Return descriptors instead of payload bytes. Can be changed with `ALTER TABLE`. See [video reads](./video#read-frames) for engine-specific behavior. |
+| `blob-descriptor.split.enabled` | `false` | For Flink batch reads of Data Evolution tables with `blob-as-descriptor=true`, split large BLOB groups up to the source parallelism. This may increase Parquet reads. |
 | `blob.target-file-size` | `target-file-size` | Target size for managed BLOB files. |
 | `blob-write-null-on-missing-file` | `false` | On Flink writes, write `NULL` and warn if an input descriptor references a missing file. |
 | `blob-view.resolve.enabled` | `true` | Set to `false` when forwarding serialized BLOB view references. |

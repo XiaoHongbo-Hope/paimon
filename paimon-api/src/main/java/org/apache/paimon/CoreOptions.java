@@ -3050,6 +3050,13 @@ public class CoreOptions implements Serializable {
                     .withDescription(
                             "Write blob field using blob descriptor rather than blob bytes.");
 
+    public static final ConfigOption<Boolean> BLOB_DESCRIPTOR_SPLIT_ENABLED =
+            key(BLOB_DESCRIPTOR_PREFIX + "split.enabled")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription(
+                            "Whether to split batch BLOB descriptor scans by source parallelism in Flink.");
+
     public static final ConfigOption<String> BLOB_DESCRIPTOR_SOURCE_TABLE =
             key(BLOB_DESCRIPTOR_PREFIX + "source-table")
                     .stringType()
@@ -5023,6 +5030,10 @@ public class CoreOptions implements Serializable {
 
     public boolean blobAsDescriptor() {
         return options.get(BLOB_AS_DESCRIPTOR);
+    }
+
+    public boolean blobDescriptorSplitEnabled() {
+        return options.get(BLOB_DESCRIPTOR_SPLIT_ENABLED);
     }
 
     public boolean blobWriteNullOnMissingFile() {
