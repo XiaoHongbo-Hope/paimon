@@ -26,6 +26,7 @@ import org.apache.paimon.flink.source.assigners.SplitAssigner;
 import org.apache.paimon.table.ChainGroupReadTable;
 import org.apache.paimon.table.source.InnerTableScan;
 import org.apache.paimon.table.source.ReadBuilder;
+import org.apache.paimon.table.source.TableScan;
 import org.apache.paimon.utils.SerializableFunction;
 
 import org.apache.flink.api.connector.source.Boundedness;
@@ -163,11 +164,13 @@ public class StaticFileStoreSource extends FlinkSource {
 
     private List<FileStoreSourceSplit> getSplits(SplitEnumeratorContext context) {
         FileStoreSourceSplitGenerator splitGenerator = new FileStoreSourceSplitGenerator();
-        InnerTableScan scan = (InnerTableScan) readBuilder.newScan();
+        TableScan scan = readBuilder.newScan();
         if (skipPreloadTargetSnapshot && scan instanceof ChainGroupReadTable.ChainTableBatchScan) {
             ((ChainGroupReadTable.ChainTableBatchScan) scan).skipPreloadTargetSnapshot();
         }
-        scan.withParallelism(context.currentParallelism());
+        if (scan instanceof InnerTableScan) {
+            ((InnerTableScan) scan).withParallelism(context.currentParallelism());
+        }
         // register scan metrics
         if (context.metricGroup() != null) {
             scan.withMetricRegistry(new FlinkMetricRegistry(context.metricGroup()));

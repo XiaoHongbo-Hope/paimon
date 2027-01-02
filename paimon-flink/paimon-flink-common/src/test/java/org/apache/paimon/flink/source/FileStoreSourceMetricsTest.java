@@ -32,6 +32,8 @@ import org.apache.paimon.table.FileStoreTable;
 import org.apache.paimon.table.FileStoreTableFactory;
 import org.apache.paimon.table.sink.InnerTableWrite;
 import org.apache.paimon.table.sink.TableCommitImpl;
+import org.apache.paimon.table.source.ReadBuilder;
+import org.apache.paimon.table.source.TableScan;
 import org.apache.paimon.types.DataTypes;
 
 import org.apache.flink.api.common.JobID;
@@ -53,7 +55,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.util.Collections;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /** Tests for file store sources with metrics. */
 public class FileStoreSourceMetricsTest {
@@ -96,6 +107,26 @@ public class FileStoreSourceMetricsTest {
                         .addGroup("table", table.name())
                         .addGroup("scan");
         enumeratorMetricGroup = context.metricGroup();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void testPlainTableScan(boolean withMetrics) throws Exception {
+        ReadBuilder builder = mock(ReadBuilder.class);
+        TableScan scan = mock(TableScan.class);
+        when(builder.newScan()).thenReturn(scan);
+        when(scan.plan()).thenReturn(Collections::emptyList);
+        if (!withMetrics) {
+            context = spy(context);
+            doReturn(null).when(context).metricGroup();
+        }
+
+        StaticFileStoreSource source =
+                new StaticFileStoreSource(
+                        builder, null, 1, FlinkConnectorOptions.SplitAssignMode.FAIR, false);
+        source.restoreEnumerator(context, null).close();
+        verify(scan).plan();
+        verify(scan, times(withMetrics ? 1 : 0)).withMetricRegistry(any());
     }
 
     @Test
